@@ -1,0 +1,140 @@
+import asyncio
+from datetime import datetime
+from aiogram import Bot, Dispatcher, types
+from aiogram.filters import Command
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+
+# ===== ВСТАВЬТЕ СВОЙ ТОКЕН СЮДА =====
+TOKEN = "7234567890:AAGkFjK8xQz_9xYz"  # ЗАМЕНИТЕ НА РЕАЛЬНЫЙ ТОКЕН ОТ @BotFather
+# =====================================
+
+bot = Bot(token=TOKEN)
+dp = Dispatcher()
+
+# Данные о слушаниях
+hearing = {
+    "title": "Проект бюджета района Северный на 2026 год",
+    "district": "Северный (САО)",
+    "summary": "Доходы: 120 млн ₽. Расходы: 118 млн ₽. Благоустройство 40%, образование 30%, соцподдержка 20%.",
+    "date": "15-30 апреля 2026"
+}
+
+# Хранилище голосов
+votes = {"ЗА": 0, "ПРОТИВ": 0, "ВОЗДЕРЖАЛСЯ": 0}
+suggestions = []
+
+def main_menu():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📋 О проекте бюджета", callback_data="about")],
+        [InlineKeyboardButton(text="🗳️ Проголосовать", callback_data="vote")],
+        [InlineKeyboardButton(text="💬 Внести предложение", callback_data="suggest")],
+        [InlineKeyboardButton(text="📊 Итоги", callback_data="results")]
+    ])
+
+@dp.message(Command("start"))
+async def start(message: types.Message):
+    await message.answer(
+        "🏛 *МосОбсуждение — Район Северный*\n\n"
+        "🔴 *Проблема:* В декабре 2025 года на публичных слушаниях в Северном НЕ БЫЛО НИ ОДНОГО ЖИТЕЛЯ. Явка 0%.\n\n"
+        "✅ *Теперь вы можете участвовать онлайн:*\n"
+        "• Узнать о проекте бюджета\n"
+        "• Проголосовать ЗА или ПРОТИВ\n"
+        "• Написать своё предложение\n\n"
+        "👉 *Ваше мнение попадает в официальный протокол!*",
+        reply_markup=main_menu(),
+        parse_mode="Markdown"
+    )
+
+@dp.callback_query(lambda c: c.data == "about")
+async def about(callback: types.CallbackQuery):
+    text = f"📌 *{hearing['title']}*\n📍 {hearing['district']}\n📅 {hearing['date']}\n\n📄 *Кратко:*\n{hearing['summary']}\n\n🔗 Полный документ: https://example.ru/budget.pdf"
+    await callback.message.edit_text(text, reply_markup=main_menu(), parse_mode="Markdown")
+    await callback.answer()
+
+@dp.callback_query(lambda c: c.data == "vote")
+async def vote_menu(callback: types.CallbackQuery):
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ ЗА", callback_data="vote_za"),
+         InlineKeyboardButton(text="❌ ПРОТИВ", callback_data="vote_protiv"),
+         InlineKeyboardButton(text="🤷 ВОЗДЕРЖАЛСЯ", callback_data="vote_neutral")],
+        [InlineKeyboardButton(text="🔙 Назад", callback_data="back")]
+    ])
+    await callback.message.edit_text("🗳️ *Как вы относитесь к проекту бюджета?*", reply_markup=kb, parse_mode="Markdown")
+    await callback.answer()
+
+@dp.callback_query(lambda c: c.data.startswith("vote_"))
+async def process_vote(callback: types.CallbackQuery):
+    if callback.data == "vote_za":
+        votes["ЗА"] += 1
+        msg = "✅ Вы проголосовали ЗА"
+    elif callback.data == "vote_protiv":
+        votes["ПРОТИВ"] += 1
+        msg = "❌ Вы проголосовали ПРОТИВ"
+    else:
+        votes["ВОЗДЕРЖАЛСЯ"] += 1
+        msg = "🤷 Вы воздержались"
+    
+    total = sum(votes.values())
+    await callback.message.edit_text(
+        f"{msg}\n\n📊 *Текущие результаты:*\n✅ ЗА: {votes['ЗА']}\n❌ ПРОТИВ: {votes['ПРОТИВ']}\n🤷 Воздержались: {votes['ВОЗДЕРЖАЛСЯ']}\nВсего участников: {total}\n\nСпасибо! Вы помогаете победить нулевую явку.",
+        reply_markup=main_menu(),
+        parse_mode="Markdown"
+    )
+    await callback.answer()
+
+@dp.callback_query(lambda c: c.data == "suggest")
+async def suggest(callback: types.CallbackQuery):
+    await callback.message.edit_text(
+        "💬 *Напишите ваше предложение или вопрос*\n\nПросто отправьте текстовое сообщение. Пример:\n«Предлагаю установить скамейки во дворе на улице Северная»\n\nОно попадёт в протокол слушаний.",
+        parse_mode="Markdown"
+    )
+    await callback.answer()
+
+@dp.message()
+async def save_suggestion(message: types.Message):
+    suggestions.append({
+        "text": message.text,
+        "user": message.from_user.full_name,
+        "time": str(datetime.now())
+    })
+    await message.answer(
+        "✅ *Ваше предложение принято!*\n\nОно будет включено в итоговый протокол публичных слушаний района Северный.\n\nВернуться в меню: /start",
+        parse_mode="Markdown"
+    )
+
+@dp.callback_query(lambda c: c.data == "results")
+async def results(callback: types.CallbackQuery):
+    total = sum(votes.values())
+    if total == 0:
+        vote_text = "Голосов пока нет"
+    else:
+        vote_text = f"✅ ЗА: {votes['ЗА']} ({votes['ЗА']/total*100:.0f}%)\n❌ ПРОТИВ: {votes['ПРОТИВ']} ({votes['ПРОТИВ']/total*100:.0f}%)\n🤷 Воздержались: {votes['ВОЗДЕРЖАЛСЯ']}"
+    
+    if suggestions:
+        last = suggestions[-1]["text"][:150]
+        sug_text = f"💡 *Последнее предложение:*\n{last}"
+    else:
+        sug_text = "💡 Предложений пока нет"
+    
+    await callback.message.edit_text(
+        f"📊 *Итоги общественного обсуждения*\n📍 Район Северный\n\n🗳️ *Голосование:*\n{vote_text}\n\n{sug_text}\n\nВсего активных участников: {total}\n\n👉 *Если бы так работало в декабре 2025, явка не была бы 0%*",
+        reply_markup=main_menu(),
+        parse_mode="Markdown"
+    )
+    await callback.answer()
+
+@dp.callback_query(lambda c: c.data == "back")
+async def back(callback: types.CallbackQuery):
+    await callback.message.edit_text(
+        "🏛 *Главное меню*\nВыберите действие:",
+        reply_markup=main_menu(),
+        parse_mode="Markdown"
+    )
+    await callback.answer()
+
+async def main():
+    print("Бот запущен! Район Северный, проблема 0% явки решается.")
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    asyncio.run(main())
